@@ -65,11 +65,23 @@ fn asbd_from_config(
     }
 }
 
-#[inline]
-fn host_time_to_stream_instant(m_host_time: u64) -> Result<StreamInstant, Error> {
+fn mach_timebase() -> Result<mach2::mach_time::mach_timebase_info, Error> {
     let mut info: mach2::mach_time::mach_timebase_info = Default::default();
     let res = unsafe { mach2::mach_time::mach_timebase_info(&mut info) };
     check_os_status(res)?;
+    Ok(info)
+}
+
+#[inline]
+fn host_time_to_stream_instant(m_host_time: u64) -> Result<StreamInstant, Error> {
+    host_time_with_timebase(m_host_time, mach_timebase()?)
+}
+
+#[inline]
+fn host_time_with_timebase(
+    m_host_time: u64,
+    info: mach2::mach_time::mach_timebase_info,
+) -> Result<StreamInstant, Error> {
     let nanos = m_host_time as u128 * info.numer as u128 / info.denom as u128;
     let secs = u64::try_from(nanos / 1_000_000_000)
         .map_err(|_| Error::with_message(ErrorKind::Other, "Timestamp conversion overflowed"))?;

@@ -38,6 +38,7 @@ use objc2_core_audio_types::{
 };
 use objc2_core_foundation::{CFRetained, CFString};
 
+use super::super::{host_time_with_timebase, mach_timebase};
 pub use super::enumerate::{SupportedInputConfigs, SupportedOutputConfigs};
 use super::{
     asbd_from_config, check_os_status, host_time_to_stream_instant, DefaultOutputMonitor,
@@ -833,6 +834,8 @@ impl Device {
         // Keep `playback` monotonic: a default output device reroute can lower the device buffer depth,
         // pulling `playback` backward.
         let mut data_callback = crate::host::monotonic_output_callback(data_callback);
+        // Query the timebase on setup. Its failure path formats an owned error.
+        let timebase = mach_timebase().context("query output timestamp timebase")?;
 
         // Best-effort: set the physical stream format (bit depth + sample rate) on the hardware.
         // This avoids unnecessary conversions, especially on aggregate devices. Not an error if
@@ -903,7 +906,7 @@ impl Device {
 
             let mut data = Data::from_parts(data, len, sample_format);
 
-            let callback = match host_time_to_stream_instant(args.time_stamp.mHostTime) {
+            let callback = match host_time_with_timebase(args.time_stamp.mHostTime, timebase) {
                 Err(err) => {
                     let _ = try_emit_error(&error_callback_for_render, err);
                     return Err(());
